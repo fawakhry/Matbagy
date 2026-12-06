@@ -255,6 +255,7 @@ function bindEvents(){
   $('fileInput').addEventListener('change', handleFiles);
   $('clearBtn').addEventListener('click', clearPhotos);
   $('rotateAllBtn').addEventListener('click', autoRotateAll);
+  $('framePanel')?.addEventListener('input', refreshFrame);
   $('generateBtn').addEventListener('click', generateSheets);
 
   const downloadBtn = $('downloadBtn');
@@ -315,7 +316,7 @@ function showApp(client){
   }
 }
 
-function selectTemplate(id){ state.template = id; state.order = null; qsa('.template').forEach(b=>b.classList.toggle('active', b.dataset.template === id)); }
+function selectTemplate(id){ state.template = id; refreshFrame(); state.order = null; qsa('.template').forEach(b=>b.classList.toggle('active', b.dataset.template === id)); }
 
 function getTemplateAspectRatio(){
   const tpl = templates[state.template] || templates['6x9'];
@@ -605,7 +606,40 @@ async function autoRotateAll(){
 
 function shouldRotate(img, tpl){ const imgPortrait = img.naturalHeight >= img.naturalWidth; const slotPortrait = tpl.hCm >= tpl.wCm; return imgPortrait !== slotPortrait; }
 
+function frameLayout(){
+  if(!$('framed')?.checked) return null;
+  const t=templates[state.template], px=(CONFIG.printDpi||300)/2.54;
+  const gap=Math.round((CONFIG.gapMm||1)*px/10), margin=Math.round((CONFIG.outerMarginMm||0)*px/10);
+  const w=Math.round(t.wCm*px), h=Math.round(t.hCm*px);
+  const cols=Math.floor((Math.round((CONFIG.sheetWidthCm||29.7)*px)-2*margin+gap)/(w+gap));
+  const rows=Math.floor((Math.round((CONFIG.sheetHeightCm||45)*px)-2*margin+gap)/(h+gap));
+  const [right,left,top,bottom]=[0,1,2,3].map(i=>$('edge'+i).valueAsNumber);
+  const iw=t.wCm-left-right, ih=t.hCm-top-bottom;
+  const valid=[right,left,top,bottom].every(v=>Number.isFinite(v)&&v>=0)&&iw*px>=1&&ih*px>=1&&cols*rows>0;
+  return {valid,w,h,cols,rows,count:cols*rows,left:left/t.wCm,top:top/t.hCm,
+    width:iw/t.wCm,height:ih/t.hCm,info:valid?
+    'بعد القص '+t.wCm+' × '+t.hCm+' سم، مساحة الصورة '+(+iw.toFixed(3))+' × '+(+ih.toFixed(3))+' سم، '+cols*rows+' صورة في الشيت.':
+    'راجع المقاسات. لازم يفضل مكان للصورة داخل الإطار.'};
+}
+function refreshFrame(){
+  if(!$('framed')) return;
+  const f=frameLayout();
+  $('frameFields').hidden=!f;
+  $('frameInfo').textContent=f?.info||'';
+  $('generateBtn').disabled=!!f&&!f.valid;
+  state.outputs=[]; state.cleanOutputs=[]; state.order=null;
+  $('preview').innerHTML='';
+  for(const id of ['downloadBtn','shareBtn']) $(id).classList.add('hidden');
+  $('status').textContent='';
+  renderPhotoList();
+}
+function framedRects(f,W,H,gap){
+  const x=(W-f.cols*f.w-(f.cols-1)*gap)/2,y=(H-f.rows*f.h-(f.rows-1)*gap)/2;
+  return Array.from({length:f.count},(_,i)=>({x:Math.round(x)+(i%f.cols)*(f.w+gap),
+    y:Math.round(y)+Math.floor(i/f.cols)*(f.h+gap),w:f.w,h:f.h}));
+}
 async function generateSheets(){
+  if(frameLayout()?.valid===false)return;
   if(state.photos.length === 0){
     $('status').textContent = 'ارفع الصور أولاً.';
     return;
@@ -655,11 +689,12 @@ async function generateSheets(){
 
 async function buildOutputs(withWatermark){
   const tpl = templates[state.template];
-  const chunks = chunk(state.photos, tpl.count);
+  const frame=frameLayout();
+  const chunks = chunk(state.photos, frame?.count || tpl.count);
   const outputs = [];
 
   for(let i=0; i<chunks.length; i++){
-    const canvas = await drawSheet(chunks[i], tpl, withWatermark);
+    const canvas = await drawSheet(chunks[i], tpl, withWatermark, frame);
 
     let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 1.0));
     let url = '';
@@ -822,7 +857,7 @@ function pngCrc32(bytes){
 
 
 
-async function drawSheet(photos, tpl, withWatermark=true){
+async function drawSheet(photos, tpl, withWatermark=true, frame=null){
   // v105: جودة طباعة حقيقية. الشيت النهائي يرسم من الصورة الأصلية، وليس من معاينة صغيرة.
   const dpi = Number(CONFIG.printDpi || 300);
   const W = Math.round((CONFIG.sheetWidthCm || 29.7) * CM_TO_IN * dpi);
@@ -840,7 +875,7 @@ async function drawSheet(photos, tpl, withWatermark=true){
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
 
-  const rects = getRects(tpl, W, H, gap, margin);
+  const rects = frame ? framedRects(frame,W,H,gap) : getRects(tpl, W, H, gap, margin);
 
   for(let i=0; i<Math.min(photos.length, rects.length); i++){
     const rect = rects[i];
@@ -853,7 +888,8 @@ async function drawSheet(photos, tpl, withWatermark=true){
       // لو القالب نفسه محتاج 3 صور مقلوبة في 7×10، نحافظ على ذلك فقط.
       const rotation = rect.forceRotate ? 90 : Number(photo.rotation || 0);
 
-      drawImageSmart(ctx, img, rect, rotation, photo);
+      drawImageSmart(ctx, img, rect, rotation, photo, frame);
+      if(frame) continue;
 
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(1, Math.round(dpi/180));
@@ -917,7 +953,12 @@ function getRects(tpl, W, H, gap, margin){
   return rects;
 }
 
-function drawImageSmart(ctx, img, rect, rotation, photo = {}){
+function drawImageSmart(ctx, img, rect, rotation, photo = {}, frame=frameLayout()){
+  const outer=rect;
+  if(frame?.valid){
+    // Fit inside the white border.
+    rect={x:rect.x+rect.w*frame.left,y:rect.y+rect.h*frame.top,w:rect.w*frame.width,h:rect.h*frame.height};
+  }
   ctx.save();
 
   ctx.fillStyle = '#ffffff';
@@ -942,7 +983,7 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}){
   const fittedH = rotated90 ? originalW : originalH;
 
   // Contain: الصورة كاملة بدون قص تلقائي.
-  const containScale = Math.min(rect.w / fittedW, rect.h / fittedH);
+  const containScale = (frame?.valid ? Math.max : Math.min)(rect.w / fittedW, rect.h / fittedH);
 
   // الزوم موحد للطول والعرض، فيحافظ على النسبة الأصلية.
   const zoom = Math.max(1, Number(photo.zoom || 1));
@@ -966,6 +1007,12 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}){
   ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
 
   ctx.restore();
+  if(frame?.valid){
+    ctx.save(); ctx.strokeStyle="#000"; ctx.lineWidth=Math.max(1,outer.w/frame.w*(CONFIG.printDpi||300)/150);
+    const d=ctx.lineWidth/2;
+    ctx.strokeRect(outer.x+d,outer.y+d,outer.w-2*d,outer.h-2*d);
+    ctx.restore();
+  }
 }
 
 function loadImage(src){
@@ -1079,7 +1126,7 @@ function cleanFilePart(value){
 
 function getReviewSummaryText(){
   const tpl = templates[state.template];
-  const sheetCount = Math.ceil(state.photos.length / tpl.count);
+  const sheetCount = Math.ceil(state.photos.length / (frameLayout()?.count || tpl.count));
   const client = JSON.parse(localStorage.getItem('mb_client') || '{}');
 
   return {
