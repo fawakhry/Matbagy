@@ -1,3 +1,680 @@
+// Physical dimensions in millimetres. Rotation applies to the complete finished print.
+const Studio = (() => {
+  const el = (id) => document.getElementById(id),
+    active = () => !!el("precision")?.checked;
+  const num = (id) => {
+    const v = el(id).valueAsNumber;
+    if (!Number.isFinite(v) || v < 0) throw Error("راجع المقاسات والأسعار");
+    return v;
+  };
+  const size = (p) =>
+    (p?.format || el("format").value || "").split("x").map(Number);
+  const qty = (p) => p.copies || 1;
+  const total = () => state.photos.reduce((n, p) => n + qty(p), 0);
+  const presets = [
+    "4x6",
+    "6x9",
+    "7x10",
+    "10x15",
+    "15x21",
+    "5x8",
+    "4x4",
+    "9x5",
+    "5x15",
+    "20x9",
+  ];
+  const opts = () => presets.map((v) => "<option>" + v + "</option>").join("");
+  const field = (id, title, v, step = "any") =>
+    "<label>" +
+    title +
+    '<input type="number" min="0" step="' +
+    step +
+    '" id="' +
+    id +
+    '" value="' +
+    v +
+    '"></label>';
+  function mount() {
+    el("fileInput")
+      .closest("section")
+      .insertAdjacentHTML(
+        "beforebegin",
+        `
+ <section class="card studio"><label><input type="checkbox" id="precision"> تشغيل الرص المتقدم بالمقاس الفعلي</label>
+ <div id="settings" hidden><p>المقاسات هنا تحل محل القالب السريع فوق. تقدر تختار مقاس مختلف لكل صورة. الإطار داخل مقاس القص.</p>
+ <div class="fields"><label>الورق<select id="paper"><option value="29.7x45">مطبعجي 29.7 × 45</option><option value="21x29.7">A4</option><option value="29.7x42">A3</option><option value="32x48">32 × 48</option><option value="">مخصص</option></select></label>
+ ${field("pw", "عرض الورق سم", 29.7)}${field("ph", "طول الورق سم", 45)}
+ <label>المقاس الافتراضي سم<select id="format">${opts()}</select></label>
+ ${field("cw", "عرض صورة جديدة سم", 7)}${field("ch", "طولها سم", 10)}
+ <button id="addSize">استخدم المقاس الجديد</button>
+ ${field("scalePct", "نسبة مقاس القطعة %، اتركها 100 للمقاس الفعلي", 100)}
+ ${field("space", "المسافة بين حدود القص مم", 1)}${field("margin", "هامش الورق مم", 2)}
+ ${field("bleed", "نزيف مكرر خارج القص مم", 0)}
+ <label>عرض الصورة<select id="fit"><option value="cover">ملء مع قص الزائد</option><option value="contain">إظهار كاملة</option></select></label>
+ <label>لون الإطار<input type="color" id="bg" value="#ffffff"></label>
+ <label>لون الخط<input type="color" id="ink"></label>${field("line", "سمك الخط مم، صفر لإلغائه", 0.15)}
+ <label>نص أسفل الإطار<input id="caption" maxlength="60" placeholder="اسم أو تاريخ"></label>
+ <label><input type="checkbox" id="marks"> علامات قص خارجية</label>
+ <label><input type="checkbox" id="turn" checked> السماح بتدوير القطعة</label>
+ ${field("price", "سعر بيع الشيت بالجنيه", 0)}${field("cost", "تكلفة الشيت بالجنيه", 0)}
+ </div><div class="row"><button id="pola">بولارويد 7×10</button><button id="saveStyle">حفظ قالب على الجهاز</button><select id="saved"><option value="">استرجاع قالب</option></select></div>
+ <p>لو فيه نزيف زوّد المسافة لضعف النزيف على الأقل. علامات القص تحتاج ٣ مم إضافية من كل جانب.</p>
+ </div><div class="fields">${field("bulk", "عدد النسخ لكل صورة", 1, 1)}<button id="applyQty">تطبيق العدد على الكل</button></div>
+ <p id="estimate" aria-live="polite"></p></section>`,
+      );
+    el("preview").insertAdjacentHTML(
+      "beforebegin",
+      '<div id="exports" hidden><button data-out="pdf">PDF بالحجم الفعلي</button> <button data-out="jpg">JPG</button> <button data-out="svg">مسارات قص SVG</button> <button data-out="map">كشف الفرز وإعادة الطباعة ZIP</button></div>',
+    );
+    el("format").value = "6x9";
+    const add = (v) => {
+      if (/^[0-9.]+x[0-9.]+$/.test(v) && !presets.includes(v)) {
+        presets.push(v);
+        el("format").add(new Option(v, v));
+      }
+      el("format").value = v;
+    };
+    el("precision").onchange = () => {
+      document.querySelector(".templates").closest("section").hidden = active();
+      el("settings").hidden = !active();
+      if (active() && !el("precision").dataset.started) {
+        add(state.template);
+        el("precision").dataset.started = "1";
+      }
+      refreshFrame();
+    };
+    el("settings").oninput = (e) => {
+      if (e.target.id === "paper" && e.target.value)
+        [el("pw").value, el("ph").value] = e.target.value.split("x");
+      if (["pw", "ph"].includes(e.target.id)) el("paper").value = "";
+      refreshFrame();
+    };
+    el("addSize").onclick = () => {
+      const w = +el("cw").value,
+        h = +el("ch").value;
+      if (w < 1 || h < 1 || w > 150 || h > 150)
+        return alert("المقاس من 1 إلى 150 سم");
+      add(w + "x" + h);
+      refreshFrame();
+    };
+    el("pola").onclick = () => {
+      add("7x10");
+      el("scalePct").value = 100;
+      el("framed").checked = true;
+      [0.5, 0.5, 0.5, 1].forEach((v, i) => (el("edge" + i).value = v));
+      el("bg").value = "#ffffff";
+      el("line").value = 0.15;
+      refreshFrame();
+    };
+    const saved = new Map(JSON.parse(localStorage.getItem("mbStyles") || "[]"));
+    const controls = () =>
+      Array.from(
+        document.querySelectorAll(
+          "#settings input,#settings select:not(#saved),#framePanel input",
+        ),
+      );
+    const populate = () => {
+      el("saved").length = 1;
+      for (const k of saved.keys()) el("saved").add(new Option(k, k));
+    };
+    populate();
+    el("saveStyle").onclick = () => {
+      const k = prompt("اسم القالب (الإعدادات والأسعار هتتحفظ على الجهاز)");
+      if (!k) return;
+      saved.set(
+        k,
+        Object.fromEntries(
+          controls().map((n) => [
+            n.id,
+            n.type === "checkbox" ? n.checked : n.value,
+          ]),
+        ),
+      );
+      localStorage.setItem("mbStyles", JSON.stringify([...saved]));
+      populate();
+    };
+    el("saved").onchange = () => {
+      const v = saved.get(el("saved").value);
+      if (!v) return;
+      add(v.format);
+      controls().forEach(
+        (n) => (n[n.type === "checkbox" ? "checked" : "value"] = v[n.id]),
+      );
+      el("saved").value = "";
+      refreshFrame();
+    };
+    el("applyQty").onclick = () => {
+      const n = +el("bulk").value;
+      if (!Number.isInteger(n) || n < 1 || n > 500)
+        return alert("العدد من 1 إلى 500");
+      state.photos.forEach((p) => (p.copies = n));
+      refreshFrame();
+    };
+    el("exports").onclick = (e) => {
+      if (e.target.dataset.out)
+        exportFiles(e.target.dataset.out).catch((err) => alert(err.message));
+    };
+  }
+  function spec(p) {
+    const scale = num("scalePct") / 100;
+    if (scale < 0.1 || scale > 1) throw Error("نسبة المقاس من 10 إلى 100");
+    const [a, b] = size(p),
+      w = a * 10 * scale,
+      h = b * 10 * scale;
+    const [r, l, t, d] = el("framed").checked
+      ? [0, 1, 2, 3].map((i) => 10 * num("edge" + i))
+      : [0, 0, 0, 0];
+    if (!(w - l - r >= 1 && h - t - d >= 1))
+      throw Error("الإطار أكبر من المساحة المتاحة للصورة");
+    if (el("caption").value && d < 3)
+      throw Error("النص يحتاج إطار سفلي ٣ مم على الأقل");
+    return { w, h, r, l, t, d };
+  }
+  function plan(photos = state.photos) {
+    const first = pack(photos, 0);
+    if (!el("turn").checked || first.pages.length < 2) return first;
+    const second = pack(photos, 1);
+    return second.pages.length < first.pages.length ? second : first;
+  }
+  function pack(photos, strategy) {
+    const W = num("pw") * 10,
+      H = num("ph") * 10,
+      g = num("space"),
+      m = num("margin"),
+      b = num("bleed"),
+      pad = b + (el("marks").checked ? 3 : 0);
+    if (W < 10 || H < 10 || W * H > 430000 || Math.max(W, H) > 1500)
+      throw Error("راجع مقاس الورق، الحد الأقصى للمساحة 4300 سم²");
+    if (m < pad || g < 2 * pad)
+      throw Error(
+        "مطلوب هامش " + pad + " مم ومسافة " + 2 * pad + " مم على الأقل",
+      );
+    const jobs = [];
+    for (const p of photos) {
+      const f = spec(p);
+      for (let i = 0; i < qty(p); i++) jobs.push({ p, ...f });
+    }
+    if (jobs.length > 2000) throw Error("قسّم الطلب إلى دفعات أصغر");
+    jobs.sort((a, b) => b.w * b.h - a.w * a.h);
+    const pages = [];
+    for (const j of jobs) {
+      let best;
+      for (let i = 0; i <= pages.length && !best; i++) {
+        const page = pages[i] || {
+          free: [{ x: m, y: m, w: W - 2 * m + g, h: H - 2 * m + g }],
+          items: [],
+        };
+        for (const f of page.free)
+          for (const rot of el("turn").checked ? [false, true] : [false]) {
+            const w = (rot ? j.h : j.w) + g,
+              h = (rot ? j.w : j.h) + g;
+            if (w > f.w + 1e-7 || h > f.h + 1e-7) continue;
+            const score = strategy
+              ? f.y * 2000 + f.x + (rot ? 0.01 : 0)
+              : Math.min(f.w - w, f.h - h);
+            if (!best || score < best.score)
+              best = { page, score, rot, w, h, x: f.x, y: f.y };
+          }
+      }
+      if (!best)
+        throw Error(
+          "مقاس " +
+            j.w / 10 +
+            " × " +
+            j.h / 10 +
+            " لا يدخل في الورقة بالهوامش الحالية",
+        );
+      const { page, x, y, w, h, rot } = best;
+      if (!pages.includes(page)) pages.push(page);
+      page.items.push({ ...j, x, y, rot });
+      const spaces = [];
+      for (const f of page.free) {
+        const R = f.x + f.w,
+          B = f.y + f.h;
+        if (x >= R || y >= B || x + w <= f.x || y + h <= f.y) {
+          spaces.push(f);
+          continue;
+        }
+        if (x > f.x) spaces.push({ ...f, w: x - f.x });
+        if (y > f.y) spaces.push({ ...f, h: y - f.y });
+        if (x + w < R) spaces.push({ ...f, x: x + w, w: R - x - w });
+        if (y + h < B) spaces.push({ ...f, y: y + h, h: B - y - h });
+      }
+      page.free = spaces.filter(
+        (f, i) =>
+          !spaces.some(
+            (q, k) =>
+              i !== k &&
+              q.x <= f.x &&
+              q.y <= f.y &&
+              q.x + q.w >= f.x + f.w &&
+              q.y + q.h >= f.y + f.h &&
+              (k < i || q.w * q.h > f.w * f.h),
+          ),
+      );
+    }
+    return { W, H, b, pages, area: jobs.reduce((s, j) => s + j.w * j.h, 0) };
+  }
+  function summary() {
+    el("exports").hidden = true;
+    try {
+      let msg = total() + " نسخة";
+      if (active()) {
+        const { W, H, pages, area } = plan(),
+          n = pages.length;
+        const dims = [
+          ...new Set(
+            state.photos.map((p) => {
+              const f = spec(p);
+              return +(f.w / 10).toFixed(3) + "×" + +(f.h / 10).toFixed(3);
+            }),
+          ),
+        ];
+        if (dims.length) msg += " · بعد القص " + dims.join("، ") + " سم";
+        msg +=
+          " · " +
+          n +
+          " شيت · مساحة خارج القطع " +
+          (n ? 100 - (100 * area) / (W * H * n) : 0).toFixed(1) +
+          "%";
+        if (num("price"))
+          msg += " · البيع " + (n * num("price")).toFixed(2) + " ج";
+        if (num("cost"))
+          msg += " · التكلفة " + (n * num("cost")).toFixed(2) + " ج";
+        el("frameInfo").textContent = "المقاسات حسب كل صورة في الرص المتقدم";
+        el("generateBtn").disabled = false;
+      }
+      el("estimate").textContent = msg;
+    } catch (e) {
+      el("estimate").textContent = e.message;
+      el("generateBtn").disabled = true;
+    }
+  }
+  function card(c, p, i) {
+    const box = document.createElement("div");
+    box.className = "studio";
+    box.innerHTML =
+      '<label>النسخ<input type="number" min="1" max="500" value="' +
+      qty(p) +
+      '"></label>' +
+      (active()
+        ? '<label>المقاس<select><option value="">الافتراضي</option>' +
+          opts() +
+          '</select></label><label>رقم طلب للفرز<input type="text" maxlength="50"></label>'
+        : "") +
+      "<button>ملء شيت</button><button>↑</button><button>↓</button><button>حذف</button><small></small>";
+    c.append(box);
+    const n = box.querySelector("input");
+    n.onchange = () => {
+      const v = +n.value;
+      if (Number.isInteger(v) && v >= 1 && v <= 500) p.copies = v;
+      refreshFrame();
+    };
+    if (active()) {
+      const s = box.querySelector("select");
+      s.value = p.format || "";
+      s.onchange = () => {
+        p.format = s.value;
+        refreshFrame();
+      };
+      const tag = box.querySelector("[type=text]");
+      tag.value = p.tag || "";
+      tag.onchange = () => {
+        p.tag = tag.value;
+        refreshFrame();
+      };
+    }
+    const [fill, up, down, del] = box.querySelectorAll("button");
+    fill.onclick = () => {
+      try {
+        let count = frameLayout()?.count || templates[state.template].count;
+        if (active()) {
+          const a = plan([{ ...p, copies: 500 }]);
+          count = a.pages[0].items.length;
+        }
+        p.copies = count;
+        refreshFrame();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+    function move(j) {
+      if (j < 0 || j >= state.photos.length) return;
+      state.photos.splice(i, 1);
+      state.photos.splice(j, 0, p);
+      refreshFrame();
+    }
+    up.onclick = () => move(i - 1);
+    down.onclick = () => move(i + 1);
+    del.onclick = () => {
+      URL.revokeObjectURL(p.url);
+      state.photos.splice(i, 1);
+      refreshFrame();
+    };
+    box.draggable = true;
+    c.ondragstart = (e) => e.dataTransfer.setData("text/plain", String(i));
+    c.ondragover = (e) => e.preventDefault();
+    c.ondrop = (e) => {
+      e.preventDefault();
+      const j = Number(e.dataTransfer.getData("text/plain"));
+      if (state.photos[j]) {
+        state.photos.splice(i, 0, state.photos.splice(j, 1)[0]);
+        refreshFrame();
+      }
+    };
+  }
+  function quality(c, p, img) {
+    try {
+      const t = templates[state.template],
+        f = active() ? spec(p) : null,
+        fr = frameLayout();
+      const w = f ? f.w - f.l - f.r : t.wCm * 10 * (fr?.width || 1),
+        h = f ? f.h - f.t - f.d : t.hCm * 10 * (fr?.height || 1),
+        r = p.rotation % 180;
+      const dpi = Math.round(
+        (active() ? el("fit").value === "cover" : !!fr)
+          ? Math.min(
+              ((r ? img.height : img.width) * 25.4) / w,
+              ((r ? img.width : img.height) * 25.4) / h,
+            ) / p.zoom
+          : Math.max(
+              ((r ? img.height : img.width) * 25.4) / w,
+              ((r ? img.width : img.height) * 25.4) / h,
+            ) / p.zoom,
+      );
+      c.querySelector("small").textContent =
+        (dpi < 200 ? "⚠ جودة منخفضة · " : "") +
+        dpi +
+        " DPI تقريبًا · " +
+        p.name +
+        (state.photos.some(
+          (q) =>
+            q !== p &&
+            (p.hash
+              ? q.hash === p.hash
+              : q.name === p.name && q.file.size === p.file.size),
+        )
+          ? " · احتمال تكرار"
+          : "");
+    } catch {}
+  }
+  function paint(ctx, img, p, W, H) {
+    const f = spec(p),
+      k = W / f.w;
+    ctx.save();
+    ctx.fillStyle = el("bg").value;
+    ctx.fillRect(0, 0, W, H);
+    drawImageSmart(
+      ctx,
+      img,
+      {
+        x: f.l * k,
+        y: f.t * k,
+        w: (f.w - f.l - f.r) * k,
+        h: (f.h - f.t - f.d) * k,
+      },
+      p.rotation,
+      p,
+      null,
+    );
+    if (el("caption").value) {
+      ctx.fillStyle = el("ink").value;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = Math.min(5, f.d * 0.52) * k + "px Arial";
+      ctx.fillText(el("caption").value, W / 2, H - (f.d * k) / 2, W * 0.9);
+    }
+    const d = num("line") * k;
+    if (d) {
+      ctx.strokeStyle = el("ink").value;
+      ctx.lineWidth = d;
+      ctx.strokeRect(d / 2, d / 2, W - d, H - d);
+    }
+    ctx.restore();
+  }
+  async function render() {
+    const { W, H, b, pages } = plan(),
+      k = 300 / 25.4,
+      out = [];
+    if (W * H * pages.length * k * k > 180000000)
+      throw Error("حجم الشيتات كبير على الذاكرة، قسّم الطلب إلى دفعات أصغر");
+    for (const page of pages) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(W * k);
+      canvas.height = Math.round(H * k);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const j of page.items) {
+        const { p, x, y, w, h, rot } = j,
+          img = p.img || (await loadImage(p.url));
+        const tile = document.createElement("canvas");
+        tile.width = Math.round(w * k);
+        tile.height = Math.round(h * k);
+        paint(tile.getContext("2d"), img, p, tile.width, tile.height);
+        ctx.save();
+        ctx.scale(k, k);
+        ctx.translate(x + (rot ? h : 0), y);
+        if (rot) ctx.rotate(Math.PI / 2);
+        const A = tile.width,
+          B = tile.height;
+        if (b)
+          for (const X of [
+            [0, 1, -b, b],
+            [0, A, 0, w],
+            [A - 1, 1, w, b],
+          ])
+            for (const Y of [
+              [0, 1, -b, b],
+              [0, B, 0, h],
+              [B - 1, 1, h, b],
+            ])
+              ctx.drawImage(
+                tile,
+                X[0],
+                Y[0],
+                X[1],
+                Y[1],
+                X[2],
+                Y[2],
+                X[3],
+                Y[3],
+              );
+        else ctx.drawImage(tile, 0, 0, w, h);
+        if (el("marks").checked) {
+          ctx.lineWidth = 0.1;
+          ctx.beginPath();
+          for (const dx of [-1, 1])
+            for (const dy of [-1, 1]) {
+              const X = dx < 0 ? 0 : w,
+                Y = dy < 0 ? 0 : h;
+              ctx.moveTo(X + dx * (b + 0.5), Y);
+              ctx.lineTo(X + dx * (b + 2.5), Y);
+              ctx.moveTo(X, Y + dy * (b + 0.5));
+              ctx.lineTo(X, Y + dy * (b + 2.5));
+            }
+          ctx.stroke();
+        }
+        ctx.restore();
+        tile.width = 1;
+      }
+      const blob = await addPngDpiMetadata(
+        await new Promise((r) => canvas.toBlob(r)),
+        300,
+      );
+      out.push({
+        canvas,
+        blob,
+        url: URL.createObjectURL(blob),
+        name: "Sheet-" + (out.length + 1) + ".png",
+        page,
+        W,
+        H,
+      });
+    }
+    return out;
+  }
+  function save(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  const bounds = (j) => [j.x, j.y, j.rot ? j.h : j.w, j.rot ? j.w : j.h];
+  function map(o) {
+    return o.page.items
+      .map((j, i) =>
+        [
+          i + 1,
+          j.p.tag || "—",
+          j.p.name,
+          ...bounds(j).map((v) => v.toFixed(2)),
+          j.rot ? 90 : 0,
+        ].join(" | "),
+      )
+      .join("\n");
+  }
+  async function exportFiles(type) {
+    const list = state.outputs;
+    if (!active() || !list.length) throw Error("أنشئ الشيتات أولًا");
+    if (type === "pdf") {
+      if (!window.jspdf) throw Error("مكتبة PDF غير متاحة، راجع الإنترنت");
+      const { W, H } = list[0],
+        opt = {
+          unit: "mm",
+          format: [W, H],
+          orientation: W > H ? "landscape" : "portrait",
+        },
+        pdf = new jspdf.jsPDF(opt);
+      list.forEach((o, i) => {
+        if (i) pdf.addPage(opt.format, opt.orientation);
+        pdf.addImage(o.canvas, "PNG", 0, 0, W, H, undefined, "FAST");
+      });
+      pdf.save("Matbagy.pdf");
+      return;
+    }
+    const zip = window.JSZip ? new JSZip() : null;
+    if (!zip && type === "map") throw Error("مكتبة ZIP غير متاحة");
+    const put = (n, b) => (zip ? zip.file(n, b) : save(b, n));
+    if (type === "map")
+      put(
+        "job.txt",
+        Studio.label() +
+          "\n" +
+          el("estimate").textContent +
+          "\nاطبع بالحجم الفعلي 100%",
+      );
+    for (const o of list) {
+      if (type === "svg")
+        put(
+          o.name + ".svg",
+          new Blob(
+            [
+              '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+                o.W +
+                'mm" height="' +
+                o.H +
+                'mm" viewBox="0 0 ' +
+                o.W +
+                " " +
+                o.H +
+                '"><g fill="none" stroke="black" stroke-width="0.05">' +
+                o.page.items
+                  .map((j) => {
+                    const [x, y, w, h] = bounds(j);
+                    return (
+                      '<rect x="' +
+                      x +
+                      '" y="' +
+                      y +
+                      '" width="' +
+                      w +
+                      '" height="' +
+                      h +
+                      '"/>'
+                    );
+                  })
+                  .join("") +
+                "</g></svg>",
+            ],
+            { type: "image/svg+xml" },
+          ),
+        );
+      if (type === "jpg") {
+        const bytes = new Uint8Array(
+          await (
+            await new Promise((r) => o.canvas.toBlob(r, "image/jpeg", 0.98))
+          ).arrayBuffer(),
+        );
+        if (String.fromCharCode(...bytes.slice(6, 10)) === "JFIF")
+          bytes.set([1, 1, 44, 1, 44], 13);
+        put(o.name + ".jpg", new Blob([bytes], { type: "image/jpeg" }));
+      }
+      if (type === "map") {
+        const guide = document.createElement("canvas");
+        guide.width = 1000;
+        guide.height = Math.round((1000 * o.H) / o.W);
+        const ctx = guide.getContext("2d");
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, guide.width, guide.height);
+        ctx.scale(1000 / o.W, 1000 / o.W);
+        ctx.lineWidth = 0.25;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        o.page.items.forEach((j, i) => {
+          const [x, y, w, h] = bounds(j);
+          ctx.strokeRect(x, y, w, h);
+          ctx.fillStyle = "black";
+          ctx.font = Math.min(7, w / 4, h / 2) + "px Arial";
+          ctx.fillText(String(i + 1), x + w / 2, y + h / 2);
+        });
+        put(
+          "sorting-only-" + o.name,
+          await new Promise((r) => guide.toBlob(r)),
+        );
+        put(o.name, o.blob);
+        put(
+          o.name + ".txt",
+          "رقم القطعة | الطلب | الملف | من اليسار مم | من أعلى مم | العرض | الطول | الدوران\n" +
+            map(o),
+        );
+      }
+    }
+    if (zip)
+      save(
+        await zip.generateAsync({ type: "blob" }),
+        "Matbagy-" + type + ".zip",
+      );
+  }
+  function label() {
+    return active()
+      ? "رص مختلط " +
+          [...new Set(state.photos.map((p) => size(p).join("×")))].join("، ") +
+          " بنسبة " +
+          num("scalePct") +
+          "% ورق " +
+          el("pw").value +
+          "×" +
+          el("ph").value
+      : templates[state.template].label;
+  }
+  return {
+    mount,
+    active,
+    size,
+    spec,
+    total,
+    qty,
+    plan,
+    summary,
+    card,
+    quality,
+    paint,
+    render,
+    label,
+  };
+})();
 const CONFIG = window.MB_CONFIG || {};
 const CM_TO_IN = 1 / 2.54;
 let state = { template: '6x9', photos: [], outputs: [], cleanOutputs: [], order: null, isSending:false, reviewOpen:false };
@@ -151,6 +828,7 @@ const templates = {
   '7x10': { label:'7×10', count:19, wCm:7, hCm:10, mode:'mixed' }
 };
 
+Studio.mount();
 init();
 
 function getDeviceId(){
@@ -256,7 +934,7 @@ function bindEvents(){
   $('clearBtn').addEventListener('click', clearPhotos);
   $('rotateAllBtn').addEventListener('click', autoRotateAll);
   $('framePanel')?.addEventListener('input', refreshFrame);
-  $('generateBtn').addEventListener('click', generateSheets);
+  $('generateBtn').addEventListener('click', async()=>{const view=$('appView');view.inert=true;try{await generateSheets()}finally{view.inert=false}});
 
   const downloadBtn = $('downloadBtn');
   const shareBtn = $('shareBtn');
@@ -323,7 +1001,8 @@ function getTemplateAspectRatio(){
   return tpl.wCm / tpl.hCm;
 }
 
-function getPreviewFrameSize(){
+function getPreviewFrameSize(p){
+  if(Studio.active()){const [w,h]=Studio.size(p),k=Math.min(165/w,170/h);return {w:Math.max(1,Math.round(w*k)),h:Math.max(1,Math.round(h*k))}}
   const ratio = getTemplateAspectRatio();
   const h = 150;
   const w = Math.max(80, Math.round(h * ratio));
@@ -335,7 +1014,7 @@ function ensurePhotoDefaults(photo){
   if(typeof photo.offsetY !== 'number') photo.offsetY = 0;
   if(typeof photo.zoom !== 'number' || !isFinite(photo.zoom)) photo.zoom = 1;
   if(typeof photo.rotation !== 'number') photo.rotation = 0;
-  const size = getPreviewFrameSize();
+  const size = getPreviewFrameSize(photo);
   photo.previewW = size.w;
   photo.previewH = size.h;
 }
@@ -347,11 +1026,12 @@ async function handleFiles(e){
   for(const file of files){
     if(!file.type.startsWith('image/')) continue;
     const url = URL.createObjectURL(file);
-    const img = await loadImage(url);
+    try{await loadImage(url)}catch{URL.revokeObjectURL(url);alert('تعذر فتح '+file.name);continue}
+    const hash=globalThis.crypto?.subtle?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).join('-'):null;
     const rotation = 0;
-    state.photos.push({ file, url, name:file.name, rotation, offsetX:0, offsetY:0 });
+    state.photos.push({ hash, file, url, name:file.name, rotation, offsetX:0, offsetY:0 });
   }
-  renderPhotoList();
+  e.target.value=""; refreshFrame();
 }
 
 function clearPhotos(){
@@ -364,13 +1044,14 @@ function clearPhotos(){
 }
 
 function renderPhotoList(){
+  Studio.summary();
   const list = $('photoList');
   list.innerHTML = '';
 
   state.photos.forEach((p, index)=>{
     ensurePhotoDefaults(p);
 
-    const size = getPreviewFrameSize();
+    const size = getPreviewFrameSize(p);
 
     const card = document.createElement('div');
     card.className = 'photo-card adjustable-card';
@@ -393,9 +1074,10 @@ function renderPhotoList(){
         <button type="button" class="fill-btn">ملء المقاس</button>
       </div>
 
-      <div class="drag-hint">الصورة تبدأ كاملة بدون قص. اسحب الصورة بالماوس أو بالإصبع، واستخدم الزوم قبل إنشاء الشيت.</div>
+      <div class="drag-hint">اسحب الصورة بالماوس أو بالإصبع، واستخدم الزوم قبل إنشاء الشيت.</div>
     `;
 
+    Studio.card(card,p,index);
     const box = card.querySelector('.adjust-box');
     const canvas = card.querySelector('.adjust-canvas');
     const ctx = canvas.getContext('2d');
@@ -417,7 +1099,8 @@ function renderPhotoList(){
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       if(previewImage){
-        drawImageSmart(
+        Studio.quality(card,p,previewImage);
+        if(Studio.active()){try{Studio.paint(ctx,previewImage,p,canvas.width,canvas.height)}catch{} }else drawImageSmart(
           ctx,
           previewImage,
           { x:0, y:0, w:canvas.width, h:canvas.height },
@@ -435,6 +1118,7 @@ function renderPhotoList(){
     }
 
     function invalidateSheets(){
+      $('exports').hidden=true;
       state.order = null;
       state.outputs = [];
       state.cleanOutputs = [];
@@ -600,8 +1284,8 @@ function getPointerPoint(ev){
 
 async function autoRotateAll(){
   const tpl = templates[state.template];
-  for(const p of state.photos){ const img = await loadImage(p.url); p.rotation = shouldRotate(img, tpl) ? 90 : 0; }
-  renderPhotoList(); $('status').textContent = 'تم تدوير الصور حسب القالب المختار.';
+  for(const p of state.photos){ const img = await loadImage(p.url); p.rotation = shouldRotate(img, Studio.active()?{wCm:Studio.size(p)[0],hCm:Studio.size(p)[1]}:tpl) ? 90 : 0; }
+  refreshFrame(); $('status').textContent = 'تم تدوير الصور حسب القالب المختار.';
 }
 
 function shouldRotate(img, tpl){ const imgPortrait = img.naturalHeight >= img.naturalWidth; const slotPortrait = tpl.hCm >= tpl.wCm; return imgPortrait !== slotPortrait; }
@@ -627,6 +1311,7 @@ function refreshFrame(){
   $('frameFields').hidden=!f;
   $('frameInfo').textContent=f?.info||'';
   $('generateBtn').disabled=!!f&&!f.valid;
+  for(const o of [...state.outputs,...state.cleanOutputs])URL.revokeObjectURL(o.url);
   state.outputs=[]; state.cleanOutputs=[]; state.order=null;
   $('preview').innerHTML='';
   for(const id of ['downloadBtn','shareBtn']) $(id).classList.add('hidden');
@@ -639,7 +1324,7 @@ function framedRects(f,W,H,gap){
     y:Math.round(y)+Math.floor(i/f.cols)*(f.h+gap),w:f.w,h:f.h}));
 }
 async function generateSheets(){
-  if(frameLayout()?.valid===false)return;
+  if(!Studio.active()&&frameLayout()?.valid===false)return;
   if(state.photos.length === 0){
     $('status').textContent = 'ارفع الصور أولاً.';
     return;
@@ -652,7 +1337,8 @@ async function generateSheets(){
   state.cleanOutputs = [];
   state.order = null;
 
-  state.outputs = await buildOutputs(true);
+  try{state.outputs = await buildOutputs(true)}catch(e){$('status').textContent=e.message;return}
+  $('exports').hidden=!Studio.active();
 
   state.outputs.forEach(o=>{
     const box = document.createElement('div');
@@ -688,9 +1374,10 @@ async function generateSheets(){
 }
 
 async function buildOutputs(withWatermark){
+  if(Studio.active())return state.outputs.length?state.outputs:Studio.render();
   const tpl = templates[state.template];
   const frame=frameLayout();
-  const chunks = chunk(state.photos, frame?.count || tpl.count);
+  const chunks = chunk(state.photos.flatMap(p=>Array(Studio.qty(p)).fill(p)), frame?.count || tpl.count);
   const outputs = [];
 
   for(let i=0; i<chunks.length; i++){
@@ -961,7 +1648,7 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}, frame=frameLayout(
   }
   ctx.save();
 
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = Studio.active()?$('bg').value:'#ffffff';
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
   ctx.beginPath();
@@ -983,7 +1670,7 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}, frame=frameLayout(
   const fittedH = rotated90 ? originalW : originalH;
 
   // Contain: الصورة كاملة بدون قص تلقائي.
-  const containScale = (frame?.valid ? Math.max : Math.min)(rect.w / fittedW, rect.h / fittedH);
+  const containScale = ((Studio.active()?$("fit").value==="cover":frame?.valid) ? Math.max : Math.min)(rect.w / fittedW, rect.h / fittedH);
 
   // الزوم موحد للطول والعرض، فيحافظ على النسبة الأصلية.
   const zoom = Math.max(1, Number(photo.zoom || 1));
@@ -1067,8 +1754,8 @@ async function ensureOrderCreated(){
     phone: client.phone || '',
     customerName: client.name || '',
     customerType: client.type || '',
-    template: templates[state.template].label,
-    photoCount: String(state.photos.length),
+    template: Studio.label(),
+    photoCount: String(Studio.total()),
     sheetCount: String(state.outputs.length)
   });
 
@@ -1081,7 +1768,9 @@ async function ensureOrderCreated(){
 
 function getRequiredFillZoom(photo){
   const tpl = templates[state.template] || templates['6x9'];
-  const frameRatio = tpl.wCm / tpl.hCm;
+  if(Studio.active()&&$('fit').value==='cover')return 1;
+  const f=Studio.active()?Studio.spec(photo):null;
+  const frameRatio = f?(f.w-f.l-f.r)/(f.h-f.t-f.d):tpl.wCm / tpl.hCm;
   const img = photo.img;
   if(!img) return 1.01;
 
@@ -1126,14 +1815,14 @@ function cleanFilePart(value){
 
 function getReviewSummaryText(){
   const tpl = templates[state.template];
-  const sheetCount = Math.ceil(state.photos.length / (frameLayout()?.count || tpl.count));
+  const sheetCount = state.outputs.length;
   const client = JSON.parse(localStorage.getItem('mb_client') || '{}');
 
   return {
     clientName: client.name || 'عميل',
     clientPhone: client.phone || '',
-    templateLabel: tpl.label,
-    photoCount: state.photos.length,
+    templateLabel: Studio.label(),
+    photoCount: Studio.total(),
     sheetCount,
     quality: 'HD 300DPI',
     output: 'نسخة نظيفة بدون Watermark',
@@ -1224,7 +1913,7 @@ async function tryUploadCleanOutputsToBrowserEndpoint(order, outputs){
   const payload = {
     action: 'uploadPrintFiles',
     orderId: order.orderId || '',
-    template: templates[state.template].label,
+    template: Studio.label(),
     quality: 'HD 300DPI',
     clean: true,
     files: filesPayload
@@ -1308,6 +1997,7 @@ async function shareWork(){
     return;
   }
 
+  if(!confirm(Studio.label()+'\n'+Studio.total()+' نسخة على '+state.outputs.length+' شيت\nراجعت الصور والمقاسات وأوافق على تجهيز الطلب؟'))return;
   state.isSending = true;
   const shareBtn = $('shareBtn');
   const oldText = shareBtn.textContent;
@@ -1331,8 +2021,8 @@ async function shareWork(){
       `العميل: ${client.name || 'عميل'}`,
       `رقم العميل: ${client.phone || ''}`,
       `نوع العميل: ${client.type || ''}`,
-      `القالب: ${templates[state.template].label}`,
-      `عدد الصور: ${state.photos.length}`,
+      `القالب: ${Studio.label()}`,
+      `عدد الصور: ${Studio.total()}`,
       `عدد الشيتات: ${state.cleanOutputs.length}`,
       'الجودة: HD 300DPI',
       'الحالة: جاهز للطباعة',
@@ -1393,3 +2083,4 @@ async function requestNotifications(){
   const p = await Notification.requestPermission();
   if(p === 'granted') new Notification('مطبعجي بنها', { body:'تم تفعيل الإشعارات. ستصلك العروض الجديدة هنا.' });
 }
+
