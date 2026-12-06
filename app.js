@@ -84,6 +84,7 @@ const Studio = (() => {
       refreshFrame();
     };
     el("settings").oninput = (e) => {
+      if (e.target.id === "fit") state.photos.forEach(p => { delete p.fillInside; p.zoom=1; p.offsetX=p.offsetY=0; });
       if (e.target.id === "paper" && e.target.value)
         [el("pw").value, el("ph").value] = e.target.value.split("x");
       if (["pw", "ph"].includes(e.target.id)) el("paper").value = "";
@@ -372,7 +373,7 @@ const Studio = (() => {
         h = f ? f.h - f.t - f.d : t.hCm * 10 * (fr?.height || 1),
         r = p.rotation % 180;
       const dpi = Math.round(
-        (active() ? el("fit").value === "cover" : !!fr)
+        (p.fillInside ?? (active() ? el("fit").value === "cover" : !!fr))
           ? Math.min(
               ((r ? img.height : img.width) * 25.4) / w,
               ((r ? img.width : img.height) * 25.4) / h,
@@ -1072,6 +1073,7 @@ function renderPhotoList(){
         <button type="button" class="rotate-btn">تدوير 90°</button>
         <button type="button" class="reset-btn">توسيط</button>
         <button type="button" class="fill-btn">ملء المقاس</button>
+        <button type="button" class="whole-btn">إظهار الصورة كاملة</button>
       </div>
 
       <div class="drag-hint">اسحب الصورة بالماوس أو بالإصبع، واستخدم الزوم قبل إنشاء الشيت.</div>
@@ -1182,11 +1184,19 @@ function renderPhotoList(){
       ev.stopPropagation();
       p.offsetX = 0;
       p.offsetY = 0;
+      delete p.fillInside;
       p.zoom = 1;
       drawPreview();
       invalidateSheets();
     });
 
+    card.querySelector('.whole-btn').onclick = () => {
+      p.fillInside = false;
+      p.zoom = 1;
+      p.offsetX = p.offsetY = 0;
+      drawPreview();
+      invalidateSheets();
+    };
     const fillBtn = card.querySelector('.fill-btn');
     if(fillBtn){
       fillBtn.addEventListener('click', function(ev){
@@ -1194,7 +1204,8 @@ function renderPhotoList(){
         ev.stopPropagation();
         p.offsetX = 0;
         p.offsetY = 0;
-        p.zoom = getRequiredFillZoom(p);
+        p.fillInside = true;
+        p.zoom = 1;
         drawPreview();
         invalidateSheets();
       });
@@ -1669,12 +1680,13 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}, frame=frameLayout(
   const fittedW = rotated90 ? originalH : originalW;
   const fittedH = rotated90 ? originalW : originalH;
 
-  // Contain: الصورة كاملة بدون قص تلقائي.
-  const containScale = ((Studio.active()?$("fit").value==="cover":frame?.valid) ? Math.max : Math.min)(rect.w / fittedW, rect.h / fittedH);
+  // Fit once to the inner opening. Manual zoom is independent of the fit choice.
+  const cover = photo.fillInside ?? (Studio.active() ? $('fit').value === 'cover' : !!frame?.valid);
+  const baseScale = (cover ? Math.max : Math.min)(rect.w / fittedW, rect.h / fittedH);
 
   // الزوم موحد للطول والعرض، فيحافظ على النسبة الأصلية.
   const zoom = Math.max(1, Number(photo.zoom || 1));
-  const scale = containScale * zoom;
+  const scale = baseScale * zoom;
 
   const drawW = originalW * scale;
   const drawH = originalH * scale;
@@ -1683,8 +1695,9 @@ function drawImageSmart(ctx, img, rect, rotation, photo = {}, frame=frameLayout(
   const previewH = Math.max(1, Number(photo.previewH || rect.h || 150));
 
   // نحول تحريك المعاينة الصغيرة إلى تحريك نسبي داخل خانة الطباعة الكبيرة.
-  const offsetX = (Number(photo.offsetX || 0) / previewW) * rect.w;
-  const offsetY = (Number(photo.offsetY || 0) / previewH) * rect.h;
+  const limit = (v, extra) => cover ? Math.max(-extra, Math.min(extra, v)) : v;
+  const offsetX = limit(Number(photo.offsetX || 0) * rect.w / previewW, Math.max(0,(fittedW*scale-rect.w)/2));
+  const offsetY = limit(Number(photo.offsetY || 0) * rect.h / previewH, Math.max(0,(fittedH*scale-rect.h)/2));
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -1765,35 +1778,6 @@ async function ensureOrderCreated(){
   return data;
 }
 
-
-function getRequiredFillZoom(photo){
-  const tpl = templates[state.template] || templates['6x9'];
-  if(Studio.active()&&$('fit').value==='cover')return 1;
-  const f=Studio.active()?Studio.spec(photo):null;
-  const frameRatio = f?(f.w-f.l-f.r)/(f.h-f.t-f.d):tpl.wCm / tpl.hCm;
-  const img = photo.img;
-  if(!img) return 1.01;
-
-  const r = ((Number(photo.rotation || 0) % 360) + 360) % 360;
-  const rotated90 = r === 90 || r === 270;
-  const iw = rotated90 ? (img.naturalHeight || img.height) : (img.naturalWidth || img.width);
-  const ih = rotated90 ? (img.naturalWidth || img.width) : (img.naturalHeight || img.height);
-  if(!iw || !ih) return 1.01;
-
-  const imageRatio = iw / ih;
-
-  // zoom المطلوب لتحويل contain إلى cover بدون تمديد.
-  let zoom = 1;
-  if(imageRatio > frameRatio){
-    // الصورة أعرض من الخانة: تحتاج تكبير حسب الارتفاع.
-    zoom = imageRatio / frameRatio;
-  }else{
-    // الصورة أطول من الخانة: تحتاج تكبير حسب العرض.
-    zoom = frameRatio / imageRatio;
-  }
-
-  return Math.max(1, Math.min(3, +(zoom + 0.01).toFixed(2)));
-}
 
 function getTimestampForFile(){
   const d = new Date();
