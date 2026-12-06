@@ -1,13 +1,13 @@
-const CACHE_NAME = 'matbagy-v130-diaa-wael-4x6-cache';
+const CACHE_NAME = 'matbagy-v131-diaa-wael-4x6-cache';
 
 const ASSETS = [
   './',
-  './index.html?v=130',
-  './styles.css?v=130',
-  './config.js?v=130',
-  './app.js?v=130',
-  './print-export.js?v=130',
-  './manifest.webmanifest?v=130'
+  './index.html?v=131',
+  './styles.css?v=131',
+  './config.js?v=131',
+  './app.js?v=131',
+  './print-export.js?v=131',
+  './manifest.webmanifest?v=131'
 ];
 
 self.addEventListener('install', (event) => {
