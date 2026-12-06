@@ -5,9 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f766e" />
   <title>مطبعجي شيتات</title>
-  <link rel="manifest" href="manifest.webmanifest?v=129" />
-  <link rel="stylesheet" href="styles.css?v=129" />
-</head>
+  <link rel="manifest" href="manifest.webmanifest?v=130" />
+  <link rel="stylesheet" href="styles.css?v=130" />
+<style>
+.studio .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:14px 0}
+.studio label,.studio small{display:block;margin:6px 0;overflow-wrap:anywhere}
+.studio input,.studio select{max-width:100%;width:100%;padding:8px;border:1px solid #94aaa9;border-radius:8px;box-sizing:border-box}
+.studio input[type=checkbox]{width:auto}.studio input[type=color]{height:42px}
+.studio button,#exports button{background:#115e59;color:white;margin:3px;padding:9px;border-radius:9px}
+.photo-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))!important}.adjust-box{margin:auto}.studio small{white-space:normal}#estimate{font-weight:bold;color:#115e59} [hidden]{display:none!important}
+</style></head>
 <body>
   <div class="watermark">مطبعجي بنها</div>
 
@@ -15,7 +22,7 @@
     <header class="topbar">
       <div>
         <div class="brand">مطبعجي شيتات</div>
-        <div class="subbrand">تجهيز شيتات الطباعة HD للعملاء - SSO Ready V128 - ضياء/وائل فقط + 4×6</div>
+        <div class="subbrand">رص الصور وتجهيز ملفات الطباعة · إصدار 130</div>
       </div>
       <button id="notifyBtn" class="ghost">الإشعارات</button>
     </header>
@@ -97,8 +104,8 @@
         </div>
 
         <div class="smart-mode-note">
-          الوضع الذكي مفعل تلقائيًا: يحافظ على الوجوه والملامح قدر الإمكان
-          ويملأ الخانة بأفضل توزيع بدون اختيارات معقدة.
+          راجع حدود كل صورة قبل الطباعة
+          واطبع بالحجم الفعلي 100%.
         </div>
 
         <div id="photoList" class="photo-list"></div>
@@ -140,17 +147,17 @@
     </section>
   </main>
 
-  <script src="config.js?v=129"></script>
+  <script src="config.js?v=130"></script>
 
   <!-- مكتبات تصدير ملف الطباعة بجودة عالية -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
   <!-- ملف تصدير الشيتات PDF / ZIP -->
-  <script src="print-export.js?v=129"></script>
+  <script src="print-export.js?v=130"></script>
 
   <!-- ملف تشغيل التطبيق الأساسي -->
-  <script src="app.js?v=129"></script>
+  <script src="app.js?v=130"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
@@ -168,3 +175,4 @@
 
 </body>
 </html>
+
